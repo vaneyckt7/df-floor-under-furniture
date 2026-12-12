@@ -106,11 +106,12 @@ as fine and get a floor. The furniture stays and keeps working while dwarves bui
 ## Files
 
 - `game/floor-under-furniture.lua` - the tool.
-- `steam/` - `info.txt`, `preview.png`, the Workshop text and `gallery/` with three pictures for the Workshop
-  page (each under 1 MB, the upload limit): the floor box over furniture and stockpiles, floors built under
-  furniture, and the whole screen with the planner. In the first and third the box was held in place through the
-  planner's own state, since the pictures were taken with the game in the background; the green and red marks
-  are the planner's real answers.
+- `steam/` - `info.txt`, `preview.png`, the Workshop text and `gallery/` with four pictures for the Workshop
+  page (each under 1 MB, the upload limit): a GIF of the whole flow (build menu, the box, the built floor), the
+  floor box over furniture and stockpiles, floors built under furniture, and the whole screen with the planner.
+  In the GIF and in the two box pictures the box was held in place through the planner's own state, since the
+  pictures were taken with the game in the background; the green and red marks are the planner's real answers.
+  The GIF's pointer and captions are drawn in afterwards.
 - `tools/` - `build_mod.py`, `upload_workshop.py` and two tests: `lua tools/test.lua` runs the tool against a
   stub of DFHack and the game, `python tools/test_upload.py` runs the upload script against a fake Steam
   (nothing is sent).
