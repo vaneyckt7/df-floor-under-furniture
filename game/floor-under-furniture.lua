@@ -1,5 +1,5 @@
--- A constructed floor can be placed on a tile that holds finished furniture (a chair, bed, table, statue, pillar ...)
--- or that belongs to a stockpile.
+-- A constructed floor can be placed on a tile that holds finished furniture (a chair, bed, table, statue, pillar,
+-- door, window ...) or that belongs to a stockpile.
 -- On from the moment the game starts, nothing to set up.  "disable floor-under-furniture" switches it off until the
 -- game is closed, "enable floor-under-furniture" switches it on again.
 -- The game marks such a tile "occupied by a building" and DFHack's building planner (the placement screen you get
@@ -28,10 +28,10 @@ local orig = buildings._floor_under_furniture
 local S = orig
 
 local OCC, Construction, Floor = df.tile_building_occ, df.building_type.Construction, df.construction_type.Floor
-local Stockpile = df.building_type.Stockpile
-local COMPLETE = {[OCC.Passable] = true, [OCC.Obstacle] = true, [OCC.Impassable] = true}     -- marks of a finished building
--- shortcut: one-tile furniture only.  Doors, floodgates, hatches, grates, windows, bridges, wells, farm plots, machines
--- and workshops are left out: a wrong mark there can let water or dwarves through.  Add a type after testing it.
+local Stockpile, Door = df.building_type.Stockpile, df.building_type.Door
+local COMPLETE = {[OCC.Passable] = true, [OCC.Obstacle] = true, [OCC.Impassable] = true, [OCC.Dynamic] = true}     -- marks of a finished building (Dynamic: a door)
+-- shortcut: one-tile furniture only.  Floodgates, hatches, grates, bridges, wells, farm plots, machines and workshops
+-- are left out: a wrong mark there can let water or dwarves through.  Add a type after testing it.
 -- shortcut: DFHack names one building per tile.  Furniture on a stockpile tile is handled by whichever it names: as
 -- furniture (the tile stays in the stockpile, stored items can block the site) or as a stockpile tile (refused if the
 -- furniture blocks walking).  If that furniture is taken away while its floor is planned, the built floor's tile has no
@@ -39,13 +39,18 @@ local COMPLETE = {[OCC.Passable] = true, [OCC.Obstacle] = true, [OCC.Impassable]
 local FURNITURE = {}
 for _, name in ipairs{'Chair', 'Bed', 'Table', 'Coffin', 'Statue', 'Armorstand', 'Weaponrack', 'Cabinet', 'Box', 'Support',
                       'Cage', 'Chain', 'Slab', 'NestBox', 'Hive', 'Bookcase', 'DisplayFurniture', 'OfferingPlace',
-                      'TractionBench'} do
+                      'TractionBench', 'Door', 'WindowGlass', 'WindowGem'} do
     FURNITURE[assert(df.building_type[name], name)] = true
 end
+-- a door or a window holds things back (a locked door, water behind glass), so its tile must not stand unmarked: while
+-- a floor is planned under one, its tile is looked at every frame and the mark is back before the game's next tick
+local BARRIER = {[df.building_type.Door] = true, [df.building_type.WindowGlass] = true, [df.building_type.WindowGem] = true}
 
--- S.pending, S.changed, S.timer (the running timeout) and S.off (the player said "disable") outlive a second run
+-- S.pending, S.changed, S.timer (the running timeout), S.fast (a door or window is in the list), S.frame (counts the
+-- every-frame sweeps), S.off (the player said "disable"), S.onInput (the planner's own click routine) and S.hook (ours,
+-- in its place) outlive a second run
 -- S.pending: 'x,y,z' -> {floor = the planned floor's id, furniture = the furniture's id or nil, stockpile = the id of the stockpile
--- the tile was taken out of or nil, pile = true for furniture on a stockpile tile, x, y, z}
+-- the tile was taken out of or nil, pile = true for furniture on a stockpile tile, fast = true under a door or window, x, y, z}
 local SAVED = 'floor-under-furniture'     -- pending, kept in the save: a tile's stockpile cannot be found again after a load
 -- fortress mode only: an adventurer who visits the fort gets the fort's saved list with another map under it
 local function active() return dfhack.isMapLoaded() and dfhack.world.isFortressMode() end
@@ -76,10 +81,21 @@ local function site(pos)
     end
 end
 
+-- the furniture marks its tile again
+local function remark(furn, p, occ)
+    furn:updateOccupancy(p.x, p.y)
+    -- a door locked by the player or shut by a lever: its own routine marks the tile "door" all the same,
+    -- and with that mark dwarves walk through and the lock is gone (seen in game).  The lock is this mark.
+    if furn:getType() == Door and furn.door_flags.forbidden then occ.building = OCC.Impassable end
+    df.global.world.reindex_pathfinding = true     -- the mark alone is not enough: a statue's tile stays walkable until then
+end
+
 -- when a floor is built or cancelled the game has cleared the tile's mark: the tile joins its stockpile again and the
--- furniture marks it again
-local function settle()
+-- furniture marks it again.  quick: only the tiles under a door or window.  (Global so that it can be timed in the game.)
+function settle(quick)
+    local fast
     for k, p in pairs(S.pending) do
+        if quick and not p.fast then goto next end
         local furn, sp = p.furniture and df.building.find(p.furniture), p.stockpile and df.building.find(p.stockpile)
         if not df.building.find(p.floor) then
             S.pending[k], S.changed = nil, true
@@ -88,10 +104,7 @@ local function settle()
             if occ.building == OCC.None then
                 local back = sp and member(sp, p.x, p.y, 1)
                 if back then sp:updateOccupancy(p.x, p.y) end
-                if furn then     -- the mark alone is not enough: a statue's tile stays walkable until the path map is rebuilt
-                    furn:updateOccupancy(p.x, p.y)
-                    df.global.world.reindex_pathfinding = true
-                end
+                if furn then remark(furn, p, occ) end
                 -- the game's "stockpile" bit of the tile: DFHack clears it for every planned building
                 if back or furn and p.pile then des.pile = true end
             end
@@ -99,23 +112,32 @@ local function settle()
             S.pending[k], S.changed = nil, true
             local _, occ = dfhack.maps.getTileFlags(p.x, p.y, p.z)
             occ.building = OCC.Planned
+        elseif p.fast then
+            fast = true
+            -- DFHack's fix/occupancy gives the tile the planned floor's mark, "walkable" (seen in game): not under a door or window
+            local _, occ = dfhack.maps.getTileFlags(p.x, p.y, p.z)
+            if occ.building == OCC.Passable then remark(furn, p, occ) end
         end
+        ::next::
     end
+    S.fast = fast
     if S.changed then dfhack.persistent.saveSiteData(SAVED, S.pending) end     -- once per sweep, not once per planned tile
     S.changed = false
 end
 
 local sweep
 local function watch()
-    if not S.timer and next(S.pending) then S.timer = dfhack.timeout(10, 'frames', sweep) end
+    if not S.timer and next(S.pending) then S.timer = dfhack.timeout(S.fast and 1 or 10, 'frames', sweep) end
 end
 
 -- every 10 frames while a floor is planned under furniture or on a stockpile.  Frames, not ticks: a floor can be
 -- cancelled while the game is paused.  A frame timer outlives the world, hence the check.
+-- With a door or window in the list: every frame for those tiles, and the whole list every 10th frame as before.
 function sweep()
     S.timer = nil
     if not active() then S.pending = {} return end
-    settle()
+    S.frame = ((S.frame or 0) + 1) % 10
+    settle(S.fast and S.frame ~= 0)
     watch()
 end
 
@@ -126,6 +148,30 @@ function rescan()
     if not active() then S.pending = {} return end
     settle()     -- a floor that was finished in the last few frames, or while the script was not running
     watch()
+end
+
+-- A box starts with a click that the planner leaves to the game, and the game ignores that click on a tile that
+-- holds a building.  So the box is started here, the way the game does it: the tile becomes the box's first corner.
+-- shortcut: one of the game's buttons that lies over such a tile is not told from the map (DFHack has no test for it,
+-- its planner places on such a click too): the click starts a box, a right click drops it.  Compare with the buttons'
+-- places if it ever bites.
+local function onInput(self, keys)
+    if S.onInput(self, keys) then return true end
+    local br, pos = df.global.buildreq, keys._MOUSE_L and not S.off and not self:is_minimized() and dfhack.gui.getMousePos()
+    if not pos or br.selection_pos.x >= 0 or br.building_type ~= Construction or br.building_subtype ~= Floor or
+        not site(pos) then return false end
+    br.selection_pos.x, br.selection_pos.y, br.selection_pos.z = pos.x, pos.y, pos.z
+    return true
+end
+
+-- ... in the place of the planner's own routine.  At game start this file may be read before the planner: so also at
+-- every map load.  (The planner asks nothing about a tile before a box is started, so its question comes too late.)
+local function hook()
+    local M = package.loaded['plugins.buildingplan.planneroverlay']
+    local P = M and M.PlannerOverlay
+    if not P or P.onInput == onInput then return end
+    if P.onInput ~= S.hook then S.onInput = P.onInput end     -- the planner's own, not ours from an earlier load
+    S.hook, P.onInput = onInput, onInput
 end
 
 -- the planner's question "may a one-tile building go here?", while a constructed floor is selected.  Who asks is read
@@ -155,8 +201,13 @@ local function constructBuilding(info)
     local ok, floor, err = pcall(orig.constructBuilding, info)
     if ok and floor then
         if sp then member(sp, pos.x, pos.y, 0) end     -- else haulers refill the tile as fast as the builder clears it
+        local fast = furn and BARRIER[furn:getType()]
         S.pending[key(pos.x, pos.y, pos.z)] = {floor = floor.id, furniture = furn and furn.id, stockpile = sp and sp.id,
-                                             pile = pile, x = pos.x, y = pos.y, z = pos.z}
+                                             pile = pile, fast = fast, x = pos.x, y = pos.y, z = pos.z}
+        if fast and not S.fast then     -- the 10-frame timer is too slow from here on
+            if S.timer then dfhack.timeout_active(S.timer, nil) end
+            S.timer, S.fast = nil, true
+        end
         -- shortcut: the list reaches the save at the next sweep, so an autosave within 10 frames of planning misses the
         -- floor (after loading THAT save its tile stays out of the stockpile).  Saving here costs 0.14 s on a 100-tile
         -- drag (measured); if it ever bites, keep the list as text and append a line per tile (saveSiteDataString).
@@ -173,7 +224,7 @@ function isEnabled() return buildings.constructBuilding ~= orig.constructBuildin
 
 dfhack.onStateChange['floor-under-furniture'] = function(sc)
     if sc == SC_MAP_UNLOADED then S.pending = {} rescan() end     -- the old list is another map's
-    if sc == SC_MAP_LOADED then S.pending = dfhack.persistent.getSiteData(SAVED, {}) rescan() end
+    if sc == SC_MAP_LOADED then S.pending = dfhack.persistent.getSiteData(SAVED, {}) rescan() hook() end
 end
 
 -- On by default: at game start DFHack loads every script that has the module line above, also from the folder of an
@@ -186,3 +237,4 @@ end
 buildings.checkFreeTiles = S.off and orig.checkFreeTiles or checkFreeTiles
 buildings.constructBuilding = S.off and orig.constructBuilding or constructBuilding
 rescan()     -- also when switched off: floors that are planned already still get their tile put right
+hook()

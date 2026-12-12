@@ -2,7 +2,7 @@ A DFHack tool that lets you place a constructed floor under furniture that alrea
 
 [h2]What it does[/h2]
 [list]
-[*][b]Floors under furniture.[/b] Build > Constructions > Floor, then drag the box over the room as usual. Tiles with a chair, bed, table, statue, cabinet, chest, coffin, armor stand, weapon rack, cage, slab, bookcase, pedestal, support and the like are accepted. The furniture stays where it is and keeps working; dwarves build the floor under it.
+[*][b]Floors under furniture.[/b] Build > Constructions > Floor, then drag the box over the room as usual. Tiles with a chair, bed, table, statue, cabinet, chest, coffin, armor stand, weapon rack, cage, slab, bookcase, pedestal, support, door, window and the like are accepted. The furniture stays where it is and keeps working; dwarves build the floor under it.
 [*][b]Floors in stockpiles.[/b] Stockpile tiles are accepted too. A tile leaves its stockpile while its floor is planned, so that nobody stores things on the building site, and joins it again when the floor is built or cancelled. Items that lie there are used for the floor or put next to it.
 [*][b]Only floors.[/b] Walls, ramps, stairs and every other building are refused on those tiles, as before.
 [*][b]On by default.[/b] Nothing to set up and no new menu: the Floor entry you already use simply accepts more tiles.
@@ -11,9 +11,9 @@ A DFHack tool that lets you place a constructed floor under furniture that alrea
 [h2]Good to know[/h2]
 [list]
 [*]It works through DFHack's building planner, the placement screen DFHack shows by default. With the planner switched off, the game's own screen still refuses these tiles.
-[*]One-tile furniture only. Doors, hatches, floodgates, windows, bridges, wells, workshops, farm plots and machines are left alone.
+[*]One-tile furniture only. Hatches, floodgates, grates, bridges, wells, workshops, farm plots and machines are left alone.
 [*]If you erase part of a stockpile while a floor is planned on it, that tile joins the stockpile again when the floor is done. Erase it once more.
-[*]Planned floors are remembered in your save. Before you remove the mod, let them finish or cancel them; a floor that finishes without the mod leaves its tile outside the stockpile.
+[*]Planned floors are remembered in your save. Before you remove the mod, let them finish or cancel them; a floor that finishes without the mod leaves its tile outside the stockpile, and under a door or window the tile stops holding things back (water, a lock) until you load the fort with the mod again.
 [*]To switch it off, type [b]disable floor-under-furniture[/b] in the DFHack console. It stays off until you close the game. [b]enable floor-under-furniture[/b] switches it on again.
 [/list]
 

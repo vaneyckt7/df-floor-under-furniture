@@ -1,11 +1,12 @@
 -- lua tools/test.lua   (Lua 5.3 or later, no game needed): runs floor-under-furniture.lua against a small stand-in for DFHack and the game.
 local OCC = {None = 0, Planned = 1, Passable = 2, Obstacle = 3, Well = 4, Floored = 5, Impassable = 6, Dynamic = 7}
 local TYPES = {'Chair', 'Bed', 'Table', 'Coffin', 'Statue', 'Armorstand', 'Weaponrack', 'Cabinet', 'Box', 'Support', 'Cage', 'Chain', 'Slab',
-               'NestBox', 'Hive', 'Bookcase', 'DisplayFurniture', 'OfferingPlace', 'TractionBench', 'Door', 'Workshop', 'Construction', 'Trap', 'Stockpile'}
+               'NestBox', 'Hive', 'Bookcase', 'DisplayFurniture', 'OfferingPlace', 'TractionBench', 'Door', 'WindowGlass', 'WindowGem', 'Floodgate', 'Workshop', 'Construction', 'Trap', 'Stockpile'}
 local building_type = {}
 for i, n in ipairs(TYPES) do building_type[n] = i end
 
 local tiles, world, next_id, timers, calls = {}, {}, 1, {}, {check = 0, construct = 0, flags = 0, saved = 0}
+local every     -- the wait of the newest timeout, in frames
 local save_file = {}     -- what DFHack keeps for the save, as text like the real one
 local function occ(x, y) local k = x .. ',' .. y; tiles[k] = tiles[k] or {building = OCC.None}; return tiles[k] end
 local piles, fortress = {}, true
@@ -34,7 +35,7 @@ local ui = {type = building_type.Construction, subtype = 'Floor'}     -- what th
 df = {tile_building_occ = OCC, building_type = building_type, construction_type = {Floor = 'Floor', Wall = 'Wall'},
       building = {find = function(id) for _, b in ipairs(world) do if b.id == id then return b end end end},
       global = {world = {buildings = {all = world}, reindex_pathfinding = false},
-                buildreq = setmetatable({}, {__index = function(_, k) return ({building_type = ui.type, building_subtype = ui.subtype})[k] end})}}
+                buildreq = setmetatable({selection_pos = {x = -30000, y = -30000, z = -30000}}, {__index = function(_, k) return ({building_type = ui.type, building_subtype = ui.subtype})[k] end})}}
 SC_MAP_LOADED, SC_MAP_UNLOADED = 1, 2
 function xyz2pos(x, y, z) return {x = x, y = y, z = z} end
 local fail_construct, oldest
@@ -45,11 +46,19 @@ local function text(v)     -- a table as Lua text: what is kept is a copy, never
     for k, x in pairs(v) do parts[#parts + 1] = '[' .. text(k) .. ']=' .. text(x) end
     return '{' .. table.concat(parts, ',') .. '}'
 end
-dfhack = {onStateChange = {}, isMapLoaded = function() return loaded end, world = {isFortressMode = function() return fortress end},
+local mouse, took, small, own_calls     -- the mouse's tile; the planner took the click itself; its window is folded away
+local function planner_class()
+    local c
+    c = {onInput = function() assert(not c.gone, 'a planner that DFHack dropped is called'); own_calls = own_calls + 1; return took end,
+         is_minimized = function() return small end}
+    return c
+end
+local planner = {PlannerOverlay = planner_class()}     -- DFHack's planner file; not read yet when the game starts
+dfhack = {gui = {getMousePos = function() return mouse end}, onStateChange = {}, isMapLoaded = function() return loaded end, world = {isFortressMode = function() return fortress end},
           persistent = {saveSiteData = function(k, v) calls.saved = calls.saved + 1; save_file[k] = text(v) end,
                         getSiteData = function(k, default) if save_file[k] then return load('return ' .. save_file[k])() end return default end},
           maps = {getTileFlags = function(a, y) calls.flags = calls.flags + 1; if type(a) == 'table' then a, y = a.x, a.y end return des(a, y), occ(a, y) end},
-          timeout = function(n, mode, fn) assert(n == 10 and mode == 'frames'); timers[#timers + 1] = fn; return #timers end,
+          timeout = function(n, mode, fn) assert((n == 10 or n == 1) and mode == 'frames'); every = n; timers[#timers + 1] = fn; return #timers end,
           timeout_active = function(...) assert(select('#', ...) == 2 and select(2, ...) == nil, 'the real one only cancels with a second argument'); timers[(...)] = false end,
           buildings = {
               -- like DFHack: nothing without a mark, else the newest building on the tile; after a load (its cache is empty) the oldest
@@ -72,7 +81,7 @@ package.preload['dfhack.buildings'] = function() return dfhack.buildings end
 local path = (arg[0]:match('^(.*)/') or '.') .. '/../game/floor-under-furniture.lua'
 local env = setmetatable({}, {__index = _G})
 local function run(flags) dfhack_flags = flags; assert(loadfile(path, 't', env))() end
-local function tick()     -- 10 frames pass: the pending timeouts fire
+local function tick()     -- the pending timeouts fire: 10 frames pass, or 1 with a door or window in the list
     local due = timers; timers = {}
     for _, fn in ipairs(due) do if fn then fn() end end
 end
@@ -86,7 +95,7 @@ local function floor(x, y, subtype, type_) return B.constructBuilding{pos = xyz2
 
 local chair = building('Chair', 1, 0, 1, OCC.Passable)
 local statue = building('Statue', 2, 0, 1, OCC.Impassable)
-building('Door', 3, 0, 1, OCC.Dynamic)
+building('Floodgate', 3, 0, 1, OCC.Dynamic)
 building('Chair', 4, 0, 0, OCC.Passable)                -- a chair that is only planned
 building('Workshop', 5, 0, 1, OCC.Passable, 7)          -- three tiles wide
 occ(8, 0).building = OCC.Passable                        -- a mark with no building under it
@@ -96,10 +105,18 @@ building('Table', 11, 0, 1, OCC.Passable, 12)           -- furniture by name, bu
 local pillar = building('Support', 13, 0, 1, OCC.Obstacle)     -- a pillar that blocks walking
 building('Table', 14, 0, 1, OCC.Passable, 14, 1)        -- furniture by name, but two tiles tall
 local bed = building('Bed', 15, 0, 1, OCC.Passable)
+local door = building('Door', 16, 0, 1, OCC.Dynamic)     -- like the game's: its own routine marks the tile "door", locked or not
+door.door_flags = {forbidden = false}
+local glass = building('WindowGlass', 17, 0, 1, OCC.Impassable)
+building('WindowGem', 18, 0, 1, OCC.Impassable)
 local pile = stockpile(30, 0, 32, 1)                     -- 3 x 2 tiles
 
 -- DFHack loads the file at game start (as a module): on, with no command from the player
 run{module = true}
+assert(not B._floor_under_furniture.hook, 'the planner is not there yet: nothing to hook, no error')
+package.loaded['plugins.buildingplan.planneroverlay'] = planner
+dfhack.onStateChange['floor-under-furniture'](SC_MAP_LOADED)     -- the fort is loaded: the planner is there now
+assert(planner.PlannerOverlay.onInput == B._floor_under_furniture.hook, 'hooked at map load')
 assert(env.isEnabled() and ask(1))
 local state = B._floor_under_furniture     -- the script keeps its list and its switch there, for every copy of its file
 local function bare(e)     -- the bare command, in environment e: what it prints
@@ -127,14 +144,46 @@ assert(ask(0), 'empty floor')
 assert(ask(1) and occ(1, 0).building == OCC.Passable, 'under a chair')
 assert(ask(2) and occ(2, 0).building == OCC.Impassable, 'under a statue')
 assert(ask(13) and occ(13, 0).building == OCC.Obstacle, 'under a pillar that blocks walking')
-for _, x in ipairs{3, 4, 5, 6, 7, 8, 10, 11, 12, 14} do assert(not ask(x), 'door, planned chair, workshop, bare mark, wide and tall table: no, tile ' .. x) end
+for _, x in ipairs{3, 4, 5, 6, 7, 8, 10, 11, 12, 14} do assert(not ask(x), 'floodgate, planned chair, workshop, bare mark, wide and tall table: no, tile ' .. x) end
 assert(not ask(14, 1), 'the tall table\'s lower tile: no')
+assert(ask(16) and occ(16, 0).building == OCC.Dynamic and ask(17) and ask(18) and occ(18, 0).building == OCC.Impassable, 'under a door, a glass window, a gem window')
 ui.subtype = 'Wall'; assert(not ask(1), 'a wall is selected: no')
 ui.subtype, ui.type = 'Floor', building_type.Trap; assert(not ask(1), 'a trap whose subtype has the floor\'s number: no')
 ui.type = building_type.Construction
 assert(not B.checkFreeTiles(xyz2pos(1, 0, 0), ONE), 'another tool asks (not the planner): DFHack\'s answer')
 assert(not ask(1, 0, ONE, nil, false), 'a caller with more arguments gets DFHack\'s answer')
 assert(not ask(1, 0, {x = 2, y = 1}), 'a bigger building: no')
+
+-- the first click of a box: the game ignores it on a tile with a building, so the box is started for it
+local sel = df.global.buildreq.selection_pos
+local function click(x, key)     -- a click on tile x: was it taken, and where does the box start now
+    local P = package.loaded['plugins.buildingplan.planneroverlay'].PlannerOverlay
+    mouse, own_calls, sel.x, sel.y, sel.z = x and xyz2pos(x, 0, 5), 0, -30000, -30000, -30000
+    local taken = P.onInput(P, {[key or '_MOUSE_L'] = true})
+    assert(own_calls == 1, 'the planner\'s own routine runs once, first')
+    return taken, sel.x
+end
+assert(select(2, click(1)) == 1 and sel.y == 0 and sel.z == 5 and click(1), 'on a chair, with no question from the planner before: taken, the box starts there')
+assert(select(2, click(30)) == 30, 'on a stockpile tile')
+assert(not click(0) and sel.x < 0 and not click(3) and sel.x < 0 and not click(nil), 'bare floor, a floodgate, off the map: the game\'s')
+assert(not click(1, 'SELECT') and sel.x < 0, 'another key')
+took = true; assert(click(1) and sel.x < 0, 'the planner took the click itself (its own window)'); took = nil
+small = true; assert(not click(1), 'the planner is folded away'); small = nil
+ui.subtype = 'Wall'; assert(not click(1), 'a wall is selected'); ui.subtype = 'Floor'
+ui.type = building_type.Trap; assert(not click(1), 'a trap'); ui.type = building_type.Construction
+do
+    local P = package.loaded['plugins.buildingplan.planneroverlay'].PlannerOverlay
+    mouse, own_calls, sel.x = xyz2pos(1, 0, 0), 0, 7
+    assert(not P.onInput(P, {_MOUSE_L = true}) and sel.x == 7, 'a box is being drawn already: the second click is the planner\'s')
+end
+-- this file is loaded again: the new routine stands in for the old one, the planner's own is still called once
+do local before = state.hook; run{module = true}; assert(state.hook ~= before and planner.PlannerOverlay.onInput == state.hook and click(1)) end
+-- DFHack loads its planner again: the new one is hooked at the next map load, with its own routine under it
+package.loaded['plugins.buildingplan.planneroverlay'].PlannerOverlay.gone = true
+package.loaded['plugins.buildingplan.planneroverlay'].PlannerOverlay = planner_class()
+assert(not click(1)); dfhack.onStateChange['floor-under-furniture'](SC_MAP_LOADED); assert(click(1))
+-- "disable": the click is the game's again
+run{enable = true, enable_state = false}; assert(not click(1)); run{enable = true, enable_state = true}; assert(click(1))
 
 -- planning: only a floor, only under furniture; the furniture keeps its mark
 assert(not floor(1, 0, 'Wall') and not floor(3, 0) and not floor(5, 0) and not floor(8, 0))
@@ -160,6 +209,51 @@ finish(f15); tick()
 -- the furniture is taken away first: the tile is the planned floor's
 remove(statue); occ(2, 0).building = OCC.None; tick()
 assert(occ(2, 0).building == OCC.Planned and next(state.pending) == nil and running() == 0, 'no timer when nothing is planned')
+
+-- a door or a window: its tile is looked at every frame, so that it never stands unmarked while the game runs
+local fc, fd = assert(floor(1, 0)), nil
+assert(every == 10 and running() == 1 and not state.pending['1,0,0'].fast, 'a chair alone: every 10 frames')
+fd = assert(floor(16, 0))
+assert(every == 1 and running() == 1 and state.pending['16,0,0'].fast and occ(16, 0).building == OCC.Dynamic, 'a door joins: the slow timer is replaced')
+local fw = assert(floor(17, 0)); assert(running() == 1 and state.pending['17,0,0'].fast)
+state.frame = 0
+finish(fd); finish(fc); tick()
+assert(occ(16, 0).building == OCC.Dynamic and state.pending['16,0,0'] == nil and every == 1, 'the door is marked again one frame later')
+assert(occ(1, 0).building == OCC.None and state.pending['1,0,0'], 'the chair is not looked at every frame')
+for _ = 2, 9 do tick() end
+assert(occ(1, 0).building == OCC.None and running() == 1)
+tick(); assert(occ(1, 0).building == OCC.Passable and state.pending['1,0,0'] == nil, '... but every 10th, as before')
+-- a load with a window's floor still planned: every frame again
+tick(); dfhack.onStateChange['floor-under-furniture'](SC_MAP_LOADED)
+assert(state.pending['17,0,0'].fast and every == 1 and running() == 1)
+-- the window is taken away: nothing fast is left
+remove(glass); occ(17, 0).building = OCC.None; tick()
+assert(occ(17, 0).building == OCC.Planned and next(state.pending) == nil and running() == 0)
+finish(fw)
+local fe = assert(floor(18, 0)); assert(every == 1, 'a gem window too'); finish(fe); tick()
+assert(occ(18, 0).building == OCC.Impassable and running() == 0)
+local fb = assert(floor(15, 0)); assert(every == 10, 'and the next chair or bed gets the slow timer again'); finish(fb); tick()
+-- a locked door: the game's lock is the flag plus the mark "blocked", and that mark must come back, not the door's own
+door.door_flags.forbidden = true; occ(16, 0).building = OCC.Impassable
+local fl = assert(floor(16, 0)); assert(occ(16, 0).building == OCC.Impassable, 'locked while the floor is planned')
+finish(fl); tick()
+assert(occ(16, 0).building == OCC.Impassable and next(state.pending) == nil, 'a locked door stays locked when its floor is built')
+-- the lock is read when the floor is done, not when it is planned: locked then unlocked, and the other way round
+fl = assert(floor(16, 0)); door.door_flags.forbidden = false; occ(16, 0).building = OCC.Dynamic
+finish(fl); tick(); assert(occ(16, 0).building == OCC.Dynamic, 'unlocked while the floor was planned: an unlocked door')
+fl = assert(floor(16, 0)); door.door_flags.forbidden = true; occ(16, 0).building = OCC.Impassable
+finish(fl); tick(); assert(occ(16, 0).building == OCC.Impassable, 'locked while the floor was planned: a locked door')
+-- DFHack's fix/occupancy marks a tile with a planned floor "walkable": a door or window gets its own mark back a frame later
+fl = assert(floor(16, 0)); fw = assert(floor(18, 0)); fc = assert(floor(1, 0)); state.frame = 0
+occ(16, 0).building, occ(18, 0).building, occ(1, 0).building = OCC.Passable, OCC.Passable, OCC.Obstacle
+df.global.world.reindex_pathfinding = false; tick()
+assert(occ(16, 0).building == OCC.Impassable and occ(18, 0).building == OCC.Impassable and df.global.world.reindex_pathfinding, 'door and window marked again')
+assert(occ(1, 0).building == OCC.Obstacle and state.pending['16,0,0'] and state.pending['18,0,0'], 'a chair is left alone, the floors stay planned')
+door.door_flags.forbidden = false; occ(16, 0).building = OCC.Passable; tick()
+assert(occ(16, 0).building == OCC.Dynamic, 'an unlocked door: the door mark')
+df.global.world.reindex_pathfinding = false; tick(); assert(not df.global.world.reindex_pathfinding, 'nothing is done while the marks are right')
+finish(fl); finish(fw); finish(fc); for _ = 1, 10 do tick() end
+assert(next(state.pending) == nil and running() == 0)
 
 -- DFHack's function fails: the mark is back and the error is passed on
 fail_construct = true
