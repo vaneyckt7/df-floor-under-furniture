@@ -8,8 +8,9 @@ the page text from steam/workshop_description.txt. A full upload first rebuilds 
 tools/build_mod.py, so it always sends what the repo holds. Without [STEAM_FILE_ID:...] in info.txt a new
 item is created and its number is written to steam/info.txt and the folder's info.txt before the
 files go up. With 'text' only the title and page text are sent (no files, tags or visibility
-change). With 'images' only the pictures are sent: steam/preview.png as the main picture and every
-file in steam/gallery/ (in name order) as a gallery picture; give the number of gallery pictures
+change). The main picture is steam/preview.gif when that file exists, else steam/preview.png (the
+game's own mod list always shows preview.png: it cannot play a GIF). With 'images' only the pictures
+are sent: the main picture and every file in steam/gallery/ (in name order) as a gallery picture; give the number of gallery pictures
 already on the page to have those removed first, or they stay and the new ones are added after
 them. A new item is private unless a visibility word is given; an existing item keeps its
 visibility unless one is given. Steam must be
@@ -120,8 +121,9 @@ def main():
     preview = os.path.join(folder, 'preview.png')
     if not os.path.isfile(preview) or not os.path.isdir(os.path.join(folder, 'scripts_modinstalled')):
         sys.exit('%s is not a built mod folder' % folder)
-    main_picture = os.path.join(ROOT, 'steam', 'preview.png')
-    too_big = [path for path in gallery + ([main_picture] if images_only else []) if os.path.getsize(path) > API_PICTURE_LIMIT]
+    gif = os.path.join(ROOT, 'steam', 'preview.gif')
+    main_picture = gif if os.path.isfile(gif) else os.path.join(ROOT, 'steam', 'preview.png')
+    too_big = [path for path in gallery + ([] if text_only else [main_picture]) if os.path.getsize(path) > API_PICTURE_LIMIT]
     if too_big:
         sys.exit('Steam refuses pictures above about 1 MB through this route (use the Workshop page instead): '
                  + ', '.join(os.path.basename(path) for path in too_big))
@@ -194,7 +196,7 @@ def main():
             steps += [
                 ('tags', api.SteamAPI_ISteamUGC_SetItemTags(ugc, update, ctypes.byref(array), False)),
                 ('content', api.SteamAPI_ISteamUGC_SetItemContent(ugc, update, folder.encode())),
-                ('preview', api.SteamAPI_ISteamUGC_SetItemPreview(ugc, update, preview.encode())),
+                ('preview', api.SteamAPI_ISteamUGC_SetItemPreview(ugc, update, main_picture.encode())),
             ]
             for key, value in pairs:
                 steps.append(('key-value tag ' + key, api.SteamAPI_ISteamUGC_AddItemKeyValueTag(ugc, update, key.encode(), value.encode())))

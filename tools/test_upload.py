@@ -71,6 +71,16 @@ def main():
         assert visibility(run(root, folder)) == []     # also with the folder named
         # a visibility word is obeyed
         assert visibility(run(root, folder, 'public')) == [0] and visibility(run(root, folder, 'private')) == [2]
+        # Steam's main picture: steam/preview.gif when there is one, else the still; in a full upload and in 'images'
+        def picture(*args):
+            return [os.path.basename(a[2].decode()) for name, a in run(root, *args) if name == 'SetItemPreview']
+        gif = os.path.join(root, 'steam', 'preview.gif')
+        open(gif, 'wb').write(b'GIF89a')
+        assert picture() == ['preview.gif'] and picture(folder, 'images') == ['preview.gif'] and picture(folder, 'text') == []
+        open(gif, 'wb').write(b'x' * 1000001)
+        assert 'refuses pictures' in run(root), 'a main picture above the limit must stop the upload'
+        os.remove(gif)
+        assert picture() == ['preview.png'] and picture(folder, 'images') == ['preview.png']
     print('upload_workshop: all checks passed')
 
 

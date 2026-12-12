@@ -21,8 +21,9 @@ and `scripts_modinstalled/` holding the script. Copy that folder into the game's
 its script path and loads the script when the game starts, so it works in existing forts and does not have to be
 added to a world. To publish, run `python tools/upload_workshop.py <libsteam_api library>` (it rebuilds the folder
 first; a new item is private unless told otherwise, and a later upload leaves the item's visibility as it is; see
-the top of that file); `steam/workshop_description.txt` is the Workshop text. The gallery pictures are not part
-of that upload: run it again with `dist/floor_under_furniture images` to send them.
+the top of that file); `steam/workshop_description.txt` is the Workshop text. Steam's main picture is
+`steam/preview.gif`. The gallery pictures are not part of that upload: run it again with
+`dist/floor_under_furniture images` to send them.
 
 Two things to know when updating: raise `NUMERIC_VERSION` in `steam/info.txt` with every change to the script
 (DFHack picks between copies by that number), and a copy of the script in `dfhack-config/scripts/` always wins
@@ -106,12 +107,11 @@ as fine and get a floor. The furniture stays and keeps working while dwarves bui
 ## Files
 
 - `game/floor-under-furniture.lua` - the tool.
-- `steam/` - `info.txt`, `preview.png`, the Workshop text and `gallery/` with four pictures for the Workshop
-  page (each under 1 MB, the upload limit): a GIF of the whole flow (build menu, the box, the built floor), the
-  floor box over furniture and stockpiles, floors built under furniture, and the whole screen with the planner.
-  In the GIF and in the two box pictures the box was held in place through the planner's own state, since the
-  pictures were taken with the game in the background; the green and red marks are the planner's real answers.
-  The GIF's pointer and captions are drawn in afterwards.
+- `steam/` - `info.txt`, the Workshop text and the pictures (each under 1 MB, the upload limit): `preview.png`
+  for the game's mod list, `preview.gif` as the main picture on Steam (the same steps cut close: the room, the
+  build menu, the box, the built floor) and `gallery/` with a wider GIF of the same flow. In both GIFs the box
+  was held in place through the planner's own state, since the frames were taken with the game in the
+  background; the marks on the tiles are the planner's real answers. Pointer and captions are drawn in afterwards.
 - `tools/` - `build_mod.py`, `upload_workshop.py` and two tests: `lua tools/test.lua` runs the tool against a
   stub of DFHack and the game, `python tools/test_upload.py` runs the upload script against a fake Steam
   (nothing is sent).

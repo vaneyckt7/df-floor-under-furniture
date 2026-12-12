@@ -14,3 +14,4 @@
 [STEAM_TAG:building]
 [STEAM_KEY_VALUE_TAG:dfhack:required]
 [STEAM_CHANGELOG:Floors under doors and windows.]
+[STEAM_FILE_ID:3854661153]
